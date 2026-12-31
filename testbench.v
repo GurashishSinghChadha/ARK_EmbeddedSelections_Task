@@ -1,57 +1,80 @@
+`timescale 1ps/1ps
 module testbench;
-  reg signed [7:0] A, B;
-  reg Cin, mode;
-  wire signed [7:0] S;
-  wire Cout, overflow;
+  reg clk, reset, ped_request;
+  wire [2:0] main, side;
+  wire [3:0] timer;
+  wire [3:0] state, next_state;
+  wire pedestrian;
 
-  adder8bit dut (A, B, Cin, mode, S, Cout, overflow);
+  traffic_light dut 
+  (
+    .clk(clk),
+    .reset(reset),
+    .ped_request(ped_request),
+    .main(main),
+    .side(side)
+  );
 
-  initial begin;
-    $dumpfile("8BitAdderSubtractor.vcd"); //creates simulation file
-    $dumpvars(0, testbench); //dump all variables in testbench
-    $display("Op | A | B | Cin | Mode | S | Cout | Overflow");
-    $display("-----------------------------------------------");
-    $display("-----------------Directed Tests----------------");
+  assign state = dut.state;
+  assign next_state = dut.next_state;
+  assign timer = dut.timer;
+  assign pedestrian = dut.pedestrian;
 
-    $monitor("%b | %d | %d | %b | %b | %d | %b | %b", mode, A, B, Cin, mode, S, Cout, overflow);
-    //Directed Test 1
-    A = 8'd0;
-    B = 8'd0;
-    Cin = 1'b0;
-    mode = 1'b0; // Addition
-    #10;
+  initial begin
+    //to generate waveforms,
+    $dumpfile("TrafficLight.vcd");
+    $dumpvars(0, testbench);
 
-    //Directed Test 2
-    A = 8'd255;
-    B = 8'd1;
-    Cin = 1'b0;
-    mode = 1'b0; // Addition
-    #10;
+    //to begin with,
+    clk = 0;
+    reset = 1;
+    ped_request = 0;
 
-    //Directed Test 3
-    A = 8'd127;
-    B = 8'd1;
-    Cin = 1'b0;
-    mode = 1'b0; // Addition
-    #10;
+    $display("Time | State | Next State| Timer | Main | Side | Pedestrian Request | Pedestrian Walking");
+    /*Pedestrian request will show any active requests
+    pedestrian walking signifies if the pedestrian may cross the road or not*/
+    $monitor("%t | %b | %b | %d | %b | %b | %b | %b", $time, state, next_state, timer, main, side, ped_request, pedestrian);
 
-    //Directed Test 4
-    A = 8'd128; //this is consider -128 due to signed representation
-    B = 8'd1;
-    Cin = 1'b0;
-    mode = 1'b1; // Subtraction
-    #10;
-    
-    $display("------------------Random Tests-----------------");
-    for (integer i = 0; i < 10; i = i + 1) 
+    //Applying reset
+    #5 reset = 0;
+
+    //Simulating pedestrian button press after some time
+    #20 ped_request = 1;
+    #10 ped_request = 0;
+
+    #580 ped_request = 1;
+    #10 ped_request = 0;
+
+    //Run simulation for a while
+    #400 $finish;
+  end
+
+//Basic safety checks
+  always @(negedge clk)
     begin
-      A = $random % 256; // Generates random 8-bit signed number
-      B = $random % 256; 
-      Cin = $random % 2; // Generates either 0 or 1
-      mode = $random % 2;
-      #10;
+      if (!reset)
+      begin
+        //1. Both roads should never be green
+        if (main == 3'b000 && side == 3'b000)
+        begin
+          $display("Both roads can't be green!");
+          $finish;
+        end
+        
+        //2. Unsafe Pedestrian Crossing
+        if (pedestrian && (main != 3'b100 || side != 3'b100))
+        begin
+          $display("Unsafe Pedestrian Crossing!");
+          $finish;
+        end
+
+        //3. No conflicting green and yellow
+        if ((main == 3'b000 && side == 3'b010)||(main == 3'b010 && side == 3'b000))
+        begin
+          $display("Conflicting Green and Yellow signals!");
+          $finish;
+        end
+      end 
     end
-    
-    $finish;
-    end
+  always #5 clk = ~clk; //Clock generation
 endmodule
